@@ -5,38 +5,38 @@
 #include <iostream>
 #include <vector>
 
-// SDL needs main to have exactly this signature on Windows.
-int main(int argc, char* argv[])
-{
-    (void)argc;
-    (void)argv;
+struct VulkanContext {
+    SDL_Window* window = nullptr;
+    VkInstance instance = VK_NULL_HANDLE;
+    VkPhysicalDevice physicalDevice = VK_NULL_HANDLE;
+    VkDevice device = VK_NULL_HANDLE;
+    VkQueue queue = VK_NULL_HANDLE;
+    uint32_t queueIndex = 0;
+};
 
+
+bool init(VulkanContext& context) {
     if (SDL_Init(SDL_INIT_VIDEO) == -1) {
         std::cout << "SDL_Init failed: " << SDL_GetError() << "\n";
-        SDL_Quit();
-        return 1;
+        return false;
     }
     SDL_WindowFlags windowFlags = SDL_WINDOW_VULKAN;
 
-    SDL_Window* window = SDL_CreateWindow("Vulkan", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 1280, 720, windowFlags);
+    context.window = SDL_CreateWindow("Vulkan", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 1280, 720, windowFlags);
 
-    if (!window) {
+    if (!context.window) {
         std::cout << "SDL_CreateWindow failed: " << SDL_GetError() << "\n";
-        SDL_Quit();
-        return 1;
+        return false;
     }
-
     uint32_t extensionsCount;
-    if (SDL_Vulkan_GetInstanceExtensions(window, &extensionsCount, nullptr) == SDL_FALSE) {
+    if (SDL_Vulkan_GetInstanceExtensions(context.window, &extensionsCount, nullptr) == SDL_FALSE) {
         std::cout << "SDL_Vulkan_GetInstanceExtensions failed: " << SDL_GetError() << "\n";
-        SDL_Quit();
-        return 1;
+        return false;
     }
     std::vector<const char*> extensions(extensionsCount);
-    if (SDL_Vulkan_GetInstanceExtensions(window, &extensionsCount, extensions.data()) == SDL_FALSE) {
+    if (SDL_Vulkan_GetInstanceExtensions(context.window, &extensionsCount, extensions.data()) == SDL_FALSE) {
         std::cout << "SDL_Vulkan_GetInstanceExtensions failed: " << SDL_GetError() << "\n";
-        SDL_Quit();
-        return 1;
+        return false;
     }
     for (const auto& item : extensions) {
         std::cout << item << std::endl;
@@ -54,54 +54,51 @@ int main(int argc, char* argv[])
     instanceInfo.enabledLayerCount = 1;
     instanceInfo.ppEnabledLayerNames = validationLayers.data();
 
-    VkInstance instance = VK_NULL_HANDLE;
-
-    if (vkCreateInstance(&instanceInfo, nullptr, &instance) != VK_SUCCESS) {
+    if (vkCreateInstance(&instanceInfo, nullptr, &context.instance) != VK_SUCCESS) {
         std::cout << "ERORR: Failed to create VkInstace" << std::endl;
-        return 1;
+        return false;
     }
     std::cout << "Instance created" << std::endl;
 
 
     uint32_t gpuCount;
-    if (vkEnumeratePhysicalDevices(instance, &gpuCount, nullptr) != VK_SUCCESS) {
+    if (vkEnumeratePhysicalDevices(context.instance, &gpuCount, nullptr) != VK_SUCCESS) {
         std::cout << "ERORR: Failed to get GPU count" << std::endl;
-        return 1;
+        return false;
     }
     if (gpuCount == 0) {
         std::cout << "ERORR: GPU count is 0" << std::endl;
-        return 1;
+        return false;
     }
     std::vector<VkPhysicalDevice> phyiscalDevices(gpuCount);
-    if (vkEnumeratePhysicalDevices(instance, &gpuCount, phyiscalDevices.data()) != VK_SUCCESS) {
+    if (vkEnumeratePhysicalDevices(context.instance, &gpuCount, phyiscalDevices.data()) != VK_SUCCESS) {
         std::cout << "ERORR: Failed to assign physical devices" << std::endl;
-        return 1;
+        return false;
     }
-    
-    VkPhysicalDevice physicalDevice = phyiscalDevices[0];
+
+    context.physicalDevice = phyiscalDevices[0];
 
     uint32_t familyPropertiesCount;
-    vkGetPhysicalDeviceQueueFamilyProperties(physicalDevice, &familyPropertiesCount, nullptr);
+    vkGetPhysicalDeviceQueueFamilyProperties(context.physicalDevice, &familyPropertiesCount, nullptr);
     std::vector<VkQueueFamilyProperties> familyProperties(familyPropertiesCount);
-    vkGetPhysicalDeviceQueueFamilyProperties(physicalDevice, &familyPropertiesCount, familyProperties.data());
-    uint32_t queueFamilyIndex; 
+    vkGetPhysicalDeviceQueueFamilyProperties(context.physicalDevice, &familyPropertiesCount, familyProperties.data());
     bool found = false;
     for (uint32_t i = 0; i < familyPropertiesCount; i++) {
         if (familyProperties[i].queueFlags & VK_QUEUE_GRAPHICS_BIT) {
-            queueFamilyIndex = i;
+            context.queueIndex = i;
             found = true;
             break;
         }
     }
     if (!found) {
         std::cout << "ERORR: Did not find GPU family property" << std::endl;
-        return 1;
+        return false;
     }
-    
+
     float queuePriorities = 1.0f;
     VkDeviceQueueCreateInfo deviceQueueInfo = {};
     deviceQueueInfo.sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO;
-    deviceQueueInfo.queueFamilyIndex = queueFamilyIndex;
+    deviceQueueInfo.queueFamilyIndex = context.queueIndex;
     deviceQueueInfo.queueCount = 1;
     deviceQueueInfo.pQueuePriorities = &queuePriorities;
 
@@ -109,18 +106,36 @@ int main(int argc, char* argv[])
     deviceInfo.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
     deviceInfo.queueCreateInfoCount = 1;
     deviceInfo.pQueueCreateInfos = &deviceQueueInfo;
-    VkDevice device = VK_NULL_HANDLE;
-    if (vkCreateDevice(physicalDevice, &deviceInfo, nullptr, &device) != VK_SUCCESS) {
+
+    if (vkCreateDevice(context.physicalDevice, &deviceInfo, nullptr, &context.device) != VK_SUCCESS) {
         std::cout << "ERORR: Failed to create VkDevice" << std::endl;
-        return 1;
+        return false;
     }
     std::cout << "Device created" << std::endl;
+    vkGetDeviceQueue(context.device, context.queueIndex, 0, &context.queue);
+    return true;
+}
 
-    VkQueue queue = {};
-    vkGetDeviceQueue(device, queueFamilyIndex, 0, &queue);
+void cleanup(VulkanContext& context) {
+    vkDestroyDevice(context.device, nullptr);
+    vkDestroyInstance(context.instance, nullptr);
+    SDL_DestroyWindow(context.window);
+    SDL_Quit();
+}
 
-
-
+// SDL needs main to have exactly this signature on Windows.
+int main(int argc, char* argv[])
+{
+    (void)argc;
+    (void)argv;
+    VulkanContext context;
+    
+    if (!init(context))
+    {
+        std::cout << "There was an error during initialization." << std::endl;
+        cleanup(context);
+        return 1;
+    }
    
     bool isRunning = true;
     while (isRunning) {
@@ -136,9 +151,6 @@ int main(int argc, char* argv[])
         }
     }
 
-    vkDestroyDevice(device, nullptr);
-    vkDestroyInstance(instance, nullptr);
-    SDL_DestroyWindow(window);
-    SDL_Quit();
+    cleanup(context);
     return 0;
 }
