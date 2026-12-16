@@ -19,8 +19,7 @@ struct VulkanContext {
     std::vector<VkImage> images;
 };
 
-
-bool init(VulkanContext& context) {
+bool createWindow(VulkanContext& context) {
     if (SDL_Init(SDL_INIT_VIDEO) == -1) {
         std::cout << "SDL_Init failed: " << SDL_GetError() << "\n";
         return false;
@@ -33,6 +32,10 @@ bool init(VulkanContext& context) {
         std::cout << "SDL_CreateWindow failed: " << SDL_GetError() << "\n";
         return false;
     }
+    std::cout << "Window created." << std::endl;
+    return true;
+}
+bool createInstance(VulkanContext& context) {
     uint32_t extensionsCount;
     if (SDL_Vulkan_GetInstanceExtensions(context.window, &extensionsCount, nullptr) == SDL_FALSE) {
         std::cout << "SDL_Vulkan_GetInstanceExtensions failed: " << SDL_GetError() << "\n";
@@ -42,9 +45,6 @@ bool init(VulkanContext& context) {
     if (SDL_Vulkan_GetInstanceExtensions(context.window, &extensionsCount, extensions.data()) == SDL_FALSE) {
         std::cout << "SDL_Vulkan_GetInstanceExtensions failed: " << SDL_GetError() << "\n";
         return false;
-    }
-    for (const auto& item : extensions) {
-        std::cout << item << std::endl;
     }
     std::vector<const char*> validationLayers = { "VK_LAYER_KHRONOS_validation" };
     VkApplicationInfo appInfo{};
@@ -63,14 +63,18 @@ bool init(VulkanContext& context) {
         std::cout << "ERROR: Failed to create VkInstace" << std::endl;
         return false;
     }
-    std::cout << "Instance created" << std::endl;
-
+    std::cout << "Instance created." << std::endl;
+    return true;
+}
+bool createSurface(VulkanContext& context) {
     if (!SDL_Vulkan_CreateSurface(context.window, context.instance, &context.surface)) {
         std::cout << "SDL_Vulkan_CreateSurface failed: " << SDL_GetError() << std::endl;
         return false;
     }
-
-
+    std::cout << "Surface created." << std::endl;
+    return true;
+}
+bool choosePhysicalDevice(VulkanContext& context) {
     uint32_t gpuCount;
     if (vkEnumeratePhysicalDevices(context.instance, &gpuCount, nullptr) != VK_SUCCESS) {
         std::cout << "ERROR: Failed to get GPU count" << std::endl;
@@ -106,7 +110,10 @@ bool init(VulkanContext& context) {
         std::cout << "ERROR: Did not find GPU family property" << std::endl;
         return false;
     }
-
+    std::cout << "Graphics queue family: " << context.queueIndex << std::endl;
+    return true;
+}
+bool createDevice(VulkanContext& context) {
     float queuePriorities = 1.0f;
     VkDeviceQueueCreateInfo deviceQueueInfo = {};
     deviceQueueInfo.sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO;
@@ -127,8 +134,11 @@ bool init(VulkanContext& context) {
         std::cout << "ERROR: Failed to create VkDevice" << std::endl;
         return false;
     }
-    std::cout << "Device created" << std::endl;
-    
+    vkGetDeviceQueue(context.device, context.queueIndex, 0, &context.queue);
+    std::cout << "Device created." << std::endl;
+    return true;
+}
+bool createSwapchain(VulkanContext& context) {
     VkSurfaceCapabilitiesKHR surfaceCapabilities = {};
 
     if (vkGetPhysicalDeviceSurfaceCapabilitiesKHR(context.physicalDevice, context.surface, &surfaceCapabilities) != VK_SUCCESS) {
@@ -190,9 +200,17 @@ bool init(VulkanContext& context) {
         return false;
     }
     std::cout << "Swapchain images: " << context.images.size() << std::endl;
-
-
-    vkGetDeviceQueue(context.device, context.queueIndex, 0, &context.queue);
+    return true;
+}
+bool init(VulkanContext& context) {
+    if (!createWindow(context)) return false;
+    if (!createInstance(context)) return false;
+    if (!createSurface(context)) return false;
+    if (!choosePhysicalDevice(context)) return false;
+    if (!createDevice(context)) return false;
+    if (!createSwapchain(context)) return false;
+    
+    std::cout << "Vulkan initialized." << std::endl;
     return true;
 }
 
@@ -211,7 +229,6 @@ void cleanup(VulkanContext& context) {
     std::cout << "Cleanup successful, quitting application." << std::endl;
 }
 
-// SDL needs main to have exactly this signature on Windows.
 int main(int argc, char* argv[])
 {
     (void)argc;
